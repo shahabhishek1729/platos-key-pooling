@@ -1,0 +1,50 @@
+[
+ {
+  "donor": "Qwen2.5-7B",
+  "recipient": "Mistral-7B-v0.1",
+  "la": 20,
+  "lb": 10,
+  "n_test_pairs": 937,
+  "n_train_dropped": 23,
+  "plain": 0.03735325506937033,
+  "masked": 0.3927427961579509,
+  "drop-pos0": 0.16435432230522945,
+  "self": 0.4834578441835646
+ },
+ {
+  "donor": "granite-3.1-2b-base",
+  "recipient": "Qwen2.5-1.5B",
+  "la": 22,
+  "lb": 20,
+  "n_test_pairs": 624,
+  "n_train_dropped": 14,
+  "plain": 0.20512820512820512,
+  "masked": 0.33974358974358976,
+  "drop-pos0": 0.32051282051282054,
+  "self": 0.41025641025641024
+ },
+ {
+  "donor": "Mistral-7B-v0.1",
+  "recipient": "Qwen2.5-7B",
+  "la": 8,
+  "lb": 17,
+  "n_test_pairs": 937,
+  "n_train_dropped": 23,
+  "plain": 0.1824973319103522,
+  "masked": 0.28068303094983993,
+  "drop-pos0": 0.21237993596584845,
+  "self": 0.4204909284951974
+ },
+ {
+  "donor": "Qwen2.5-1.5B",
+  "recipient": "granite-3.1-2b-base",
+  "la": 11,
+  "lb": 17,
+  "n_test_pairs": 624,
+  "n_train_dropped": 14,
+  "plain": 0.03205128205128205,
+  "masked": 0.2548076923076923,
+  "drop-pos0": 0.3076923076923077,
+  "self": 0.33814102564102566
+ }
+]

@@ -47,7 +47,8 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=0)
     args = p.parse_args()
     split = make(args.models, args.seed)
-    out = Path("data/splits") / f"{args.name or '__'.join(args.models)}.json"
+    name = args.name or "__".join(args.models)
+    out = Path("data/splits") / f"{name}{f'__s{args.seed}' if args.seed else ''}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(split))
     print("->", out)

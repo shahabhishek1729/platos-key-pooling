@@ -66,9 +66,10 @@ def apply_map(m: dict, X: torch.Tensor, fill: str = "keep") -> torch.Tensor:
 
 
 # ---------------------------------------------------------------- data
-def load_keys(model_slug: str, split: str) -> tuple[dict[int, int], torch.Tensor]:
-    d = torch.load(f"data/keys/{model_slug}__{split}.pt")
-    return {i: r for r, i in enumerate(d["ids"])}, d["keys"].float()
+def load_keys(model_slug: str, name: str = "recalled", root: str = "data") -> tuple[dict[int, int], torch.Tensor]:
+    """Row index per fact id, and float16 keys [n, L+1, d] (index first, then .float())."""
+    d = torch.load(f"{root}/keys/{model_slug}__{name}.pt")
+    return {i: r for r, i in enumerate(d["ids"])}, d["keys"]
 
 
 def make_pairs(ids: list[int], facts: dict, seed: int = 0) -> list[tuple[int, int]]:
@@ -148,15 +149,16 @@ def run(
     fill: str = "keep",
     max_val_pairs: int = 300,
     grid_points: int = 8,
+    layers: tuple[int, int] | None = None,
 ) -> dict:
     facts = facts_by_id()
     split = json.loads(Path(f"data/splits/{split_name}.json").read_text())
-    rowA, KA = load_keys(slug(donor), split_name)
-    rowB, KB = load_keys(slug(recipient), split_name)
+    rowA, KA = load_keys(slug(donor))
+    rowB, KB = load_keys(slug(recipient))
     LA, LB = KA.shape[1] - 1, KB.shape[1] - 1  # number of blocks
 
     def keys(K, row, ids, layer):
-        return K[[row[i] for i in ids], layer]
+        return K[[row[i] for i in ids], layer].float()
 
     tr = split["train"]
     val_pairs = make_pairs(split["val"], facts, seed)
@@ -174,21 +176,28 @@ def run(
         vecs = apply_map(m, keys(KA, rowA, [x for x, _ in pairs], la), fill)
         return rec.accuracy(pairs, vecs, lb, facts, target=target)
 
-    # 1) coarse grid on validation, then refine +-1 around the best cell
+    # 1) coarse grid on validation, then refine +-1 around the best cell (skipped if layers are given)
     t0, grid = time.time(), {}
-    gA, gB = layer_grid(LA, n_points=grid_points), layer_grid(LB, n_points=grid_points)
-    print(f"layer search: {len(gA)}x{len(gB)} grid, {len(val_pairs)} val pairs", flush=True)
+    if layers:
+        gA = gB = []
+    else:
+        gA, gB = layer_grid(LA, n_points=grid_points), layer_grid(LB, n_points=grid_points)
+    if gA:
+        print(f"layer search: {len(gA)}x{len(gB)} grid, {len(val_pairs)} val pairs", flush=True)
     for la in gA:
         for lb in gB:
             grid[(la, lb)] = rot_acc(val_pairs, la, lb)
         print(f"  la={la:2d} " + " ".join(f"{grid[(la, lb)]:.2f}" for lb in gB), flush=True)
-    best = max(grid, key=grid.get)
-    for la in range(best[0] - 1, best[0] + 2):
-        for lb in range(best[1] - 1, best[1] + 2):
-            if 1 <= la < LA and 1 <= lb < LB and (la, lb) not in grid:
-                grid[(la, lb)] = rot_acc(val_pairs, la, lb)
-    la, lb = max(grid, key=grid.get)
-    print(f"best val layers: donor {la}/{LA}, recipient {lb}/{LB}  val acc {grid[(la, lb)]:.3f}  ({time.time() - t0:.0f}s)")
+    if layers:
+        la, lb = layers
+    else:
+        best = max(grid, key=grid.get)
+        for la in range(best[0] - 1, best[0] + 2):
+            for lb in range(best[1] - 1, best[1] + 2):
+                if 1 <= la < LA and 1 <= lb < LB and (la, lb) not in grid:
+                    grid[(la, lb)] = rot_acc(val_pairs, la, lb)
+        la, lb = max(grid, key=grid.get)
+        print(f"best val layers: donor {la}/{LA}, recipient {lb}/{LB}  val acc {grid[(la, lb)]:.3f}  ({time.time() - t0:.0f}s)")
 
     # 2) test set: rotation vs self-swap vs controls
     xs = [x for x, _ in test_pairs]
@@ -210,6 +219,12 @@ def run(
         "rotation_keeps_y": rot_acc(test_pairs, la, lb, m, target="y"),
     }
     res["retention"] = res["rotation"] / max(res["self_swap"], 1e-9)
+    if not outlier_ratio:  # does outlier masking still change anything at these layers?
+        mm = fit_rotation(keys(KA, rowA, tr, la), keys(KB, rowB, tr, lb), 20.0)
+        res["masked_rotation"] = rot_acc(test_pairs, la, lb, mm)
+        res["n_dims_flagged_at_20x"] = [int((~mm["keepA"]).sum()), int((~mm["keepB"]).sum())]
+    res["hits"] = {"rotation": [int(h) for h in rot_hits], "self_swap": [int(h) for h in self_hits]}
+    res["pairs"] = test_pairs
     res["by_source"] = by_source
     out = {
         "donor": slug(donor),
@@ -228,7 +243,8 @@ def run(
         "test": res,
         "val_grid": {f"{a},{b}": v for (a, b), v in sorted(grid.items())},
     }
-    print(json.dumps({k: out[k] for k in ("layers", "outliers", "test")}, indent=2))
+    brief = {k: v for k, v in res.items() if k not in ("hits", "pairs")}
+    print(json.dumps({"layers": out["layers"], "outliers": out["outliers"], "test": brief}, indent=2))
     return out
 
 
@@ -246,11 +262,15 @@ def main() -> None:
                    help="recipient outlier coords: keep its own value, or set to train mean")
     p.add_argument("--max-val-pairs", type=int, default=300, help="random val subset used for the layer search")
     p.add_argument("--grid-points", type=int, default=8, help="~layers per model in the coarse grid")
+    p.add_argument("--layers", type=int, nargs=2, help="donor and recipient layer (skips the layer search)")
     a = p.parse_args()
     out = run(
-        a.donor, a.recipient, a.split, a.seed, a.outlier_ratio, a.outlier_fill, a.max_val_pairs, a.grid_points
+        a.donor, a.recipient, a.split, a.seed, a.outlier_ratio, a.outlier_fill, a.max_val_pairs, a.grid_points,
+        tuple(a.layers) if a.layers else None,
     )
+    out["seed"] = a.seed
     tag = f"__outl{a.outlier_ratio:g}-{a.outlier_fill}" if a.outlier_ratio else ""
+    tag += f"__s{a.seed}" if a.seed else ""
     path = Path("runs") / f"{out['donor']}__to__{out['recipient']}{tag}.json"
     path.parent.mkdir(exist_ok=True)
     path.write_text(json.dumps(out, indent=2))

@@ -1,6 +1,6 @@
 """One shared "hub" space for all models (generalized Procrustes), instead of one map per pair.
 
-Each view v = (model, layer) gives centered, outlier-masked, unit-Frobenius-norm train keys X_v (n x d_v).
+Each view v = (model, layer) gives centered, unit-Frobenius-norm train keys X_v (n x d_v).
 We fit semi-orthogonal maps W_v (d_v x k, W_v^T W_v = I) and a hub H (n x k) to minimize
     sum_v || X_v W_v - H ||_F^2
 by alternating H = mean_v X_v W_v and W_v = polar(X_v^T H), starting from the top-k PCA of [X_1 ... X_V].
@@ -9,49 +9,44 @@ A swap from donor A into recipient B goes through the hub:
     z_B_hat = mu_B + (n_B / n_A) * (z_A - mu_A) W_A W_B^T
 i.e. the pairwise map with R = W_B W_A^T. N models need N maps instead of N(N-1).
 
-Each model contributes two views: its key at the layer it used as a donor ("enc") and as a recipient
-("dec") in the pairwise masked runs. A direction A -> B reads A's enc view and writes B's dec view.
+Each model contributes two views: its key at its donor ("enc") layer and at its recipient ("dec") layer.
+A direction A -> B reads A's enc view and writes B's dec view.
 
-Compared on the same test swaps, for all 12 ordered pairs of the 4 models:
-  direct        pairwise masked Procrustes fit on the same train facts (the post's map + masking)
-  hub           all 4 models fit jointly, k = largest common dim
-  hub-k256      same, k = 256
-  hub-unmasked  hub without outlier masking
-  hub-heldout:donor / :recipient
-                hub fit on the other 3 models; the held-out model (donor or recipient) is then attached
-                with ONE Procrustes fit to the hub, so it is never fit against the other model directly
-  hub-random    hub map with R replaced by a random semi-orthogonal matrix (control)
-  self          recipient's own key (ceiling)
+Methods, all on the same test swaps:
+  direct                 pairwise Procrustes fit on the same train facts (the post's map)
+  hub                    all models fit jointly, k = largest common dim
+  hub-k256               same, k = 256
+  hub-heldout:donor      hub fit WITHOUT the donor; the donor is then attached with one Procrustes fit to
+  hub-heldout:recipient  the hub coordinates (same for the recipient), so it is never fit against its partner
+  hub-random             hub map with R replaced by a random semi-orthogonal matrix (control)
+  self                   recipient's own key (ceiling)
 
-Usage:  uv run python -m platogym.hub
-Output: runs/hub/hub4.json (rows are cached, so a rerun only evaluates what is missing)
+Usage:  uv run python -m platogym.hub --split hub4 [--seed 1] [--models slug ...] [--layers runs/layers.json]
+Output: runs/hub/<split>[__s<seed>].json (rows cached: a rerun only evaluates what is missing)
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 
 import torch
 
 from platogym.keys import facts_by_id
+from platogym.models import HF
 from platogym.swap import Recipient, apply_map, fit_rotation, load_keys, make_pairs, outlier_dims, random_rotation
 
-SPLIT = "hub4"
-RATIO = 20.0
-HF = {
-    "Qwen2.5-1.5B": "Qwen/Qwen2.5-1.5B",
-    "granite-3.1-2b-base": "ibm-granite/granite-3.1-2b-base",
-    "Qwen2.5-7B": "Qwen/Qwen2.5-7B",
-    "Mistral-7B-v0.1": "mistralai/Mistral-7B-v0.1",
-}
-OUT = Path("runs/hub/hub4.json")
+METHODS = ["direct", "hub", "hub-k256", "hub-heldout:donor", "hub-heldout:recipient", "hub-random"]
 
 
 def pairwise_layers() -> dict[str, dict[str, int]]:
-    """enc = layer the model was read at as a donor, dec = layer it was written at as a recipient."""
+    """enc = layer the model was read at as a donor, dec = layer it was written at as a recipient
+    (from the seed-0 pairwise runs with layer search)."""
     L = {}
-    for p in Path("runs").glob(f"*__to__*__outl{RATIO:g}-mean.json"):
+    for p in Path("runs").glob("*__to__*.json"):
+        if "__s" in p.stem or "__outl" in p.stem:
+            continue
         d = json.loads(p.read_text())
         L.setdefault(d["donor"], {})["enc"] = d["layers"]["donor"]
         L.setdefault(d["recipient"], {})["dec"] = d["layers"]["recipient"]
@@ -71,12 +66,12 @@ def polar(M: torch.Tensor) -> torch.Tensor:
     return U @ Vh
 
 
-def fit_hub(views: dict[str, dict], k: int, iters: int = 200, tol: float = 1e-7) -> tuple[dict, list[float]]:
-    """Generalized Procrustes with semi-orthogonal maps into a k-dim hub. Returns ({view: W}, loss curve)."""
+def fit_hub(views: dict[str, dict], k: int, iters: int = 200, tol: float = 1e-7) -> tuple[dict, torch.Tensor, list]:
+    """Generalized Procrustes with semi-orthogonal maps into a k-dim hub. Returns ({view: W}, H, loss curve)."""
     names = list(views)
     U, S, _ = torch.linalg.svd(torch.cat([views[v]["X"] for v in names], 1), full_matrices=False)
     H = U[:, :k] * S[:k] / len(names)
-    losses = []
+    losses, W = [], {}
     for _ in range(iters):
         W = {v: polar(views[v]["X"].T @ H) for v in names}
         P = {v: views[v]["X"] @ W[v] for v in names}
@@ -84,7 +79,7 @@ def fit_hub(views: dict[str, dict], k: int, iters: int = 200, tol: float = 1e-7)
         losses.append(sum(float((P[v] - H).pow(2).sum()) for v in names))
         if len(losses) > 1 and losses[-2] - losses[-1] < tol * losses[-2]:
             break
-    return W, losses
+    return W, H, losses
 
 
 def attach(view: dict, H: torch.Tensor) -> torch.Tensor:
@@ -100,102 +95,97 @@ def hub_map(views: dict, W: dict, a: str, b: str) -> dict:
 
 
 def main() -> None:
+    p = argparse.ArgumentParser()
+    p.add_argument("--split", default="hub4")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--models", nargs="+", default=["Qwen2.5-1.5B", "granite-3.1-2b-base", "Qwen2.5-7B",
+                                                   "Mistral-7B-v0.1"])
+    p.add_argument("--layers", help="json {slug: {enc, dec}}; default: from the pairwise runs")
+    p.add_argument("--ratio", type=float, default=0.0, help="outlier masking (0 = off)")
+    p.add_argument("--methods", nargs="+", default=METHODS)
+    a = p.parse_args()
+
     facts = facts_by_id()
-    split = json.loads(Path(f"data/splits/{SPLIT}.json").read_text())
+    split_file = f"{a.split}{f'__s{a.seed}' if a.seed else ''}"
+    split = json.loads(Path(f"data/splits/{split_file}.json").read_text())
     tr = split["train"]
-    test = make_pairs(split["test"], facts, 1)
+    test = make_pairs(split["test"], facts, a.seed + 1)
     xs = [x for x, _ in test]
-    layers = pairwise_layers()
-    models = list(HF)
-    keys = {m: load_keys(m, SPLIT) for m in models}
+    layers = json.loads(Path(a.layers).read_text()) if a.layers else pairwise_layers()
+    models = a.models
+    keys = {m: load_keys(m) for m in models}
+    out_path = Path("runs/hub") / f"{split_file}.json"
 
     def Z(m, layer, ids):
         row, K = keys[m]
-        return K[[row[i] for i in ids], layer]
+        return K[[row[i] for i in ids], layer].float()
 
-    def view_name(m, role):
+    def vname(m, role):
         return f"{m}@{role}"
 
-    def make_views(ratio, ms=models):
-        return {view_name(m, r): prep(Z(m, layers[m][r], tr), ratio) for m in ms for r in ("enc", "dec")}
-
     # ---- fit hubs
-    hubs, info = {}, {}
-    V = make_views(RATIO)
+    V = {vname(m, r): prep(Z(m, layers[m][r], tr), a.ratio) for m in models for r in ("enc", "dec")}
     kmax = min(v["X"].shape[1] for v in V.values())
-    for name, views, k in [("hub", V, kmax), ("hub-k256", V, 256)]:
-        W, losses = fit_hub(views, k)
-        hubs[name] = (views, W)
-        info[name] = {"k": k, "iters": len(losses), "loss_first": losses[0], "loss_last": losses[-1]}
-    Vu = make_views(0.0)
-    ku = min(v["X"].shape[1] for v in Vu.values())
-    W, losses = fit_hub(Vu, ku)
-    hubs["hub-unmasked"] = (Vu, W)
-    info["hub-unmasked"] = {"k": ku, "iters": len(losses), "loss_first": losses[0], "loss_last": losses[-1]}
+    info = {"views": {v: {"dims_masked": int((~V[v]["keep"]).sum())} for v in V}}
+    hubs = {}
+    for name, k in [("hub", kmax), ("hub-k256", 256)]:
+        W, H, losses = fit_hub(V, k)
+        hubs[name] = W
+        info[name] = {"k": k, "iters": len(losses)}
+        if name == "hub":
+            for v in V:
+                cos = torch.nn.functional.cosine_similarity(V[v]["X"] @ W[v], H, dim=1).mean()
+                info["views"][v]["train_cos_to_hub"] = float(cos)
     heldout = {}
     for m in models:
-        rest = [x for x in models if x != m]
         Vr = {v: V[v] for v in V if not v.startswith(m + "@")}
-        Wr, _ = fit_hub(Vr, kmax)
-        H = torch.stack([Vr[v]["X"] @ Wr[v] for v in Vr]).mean(0)
+        Wr, H, _ = fit_hub(Vr, kmax)
         for r in ("enc", "dec"):
-            Wr[view_name(m, r)] = attach(V[view_name(m, r)], H)
+            Wr[vname(m, r)] = attach(V[vname(m, r)], H)
         heldout[m] = Wr
-        info[f"hub-heldout:{m}"] = {"k": kmax, "fit_on": rest}
-    # how well the views agree in the hub: mean cosine of a fact's hub coordinates across views
-    W0 = hubs["hub"][1]
-    P = {v: V[v]["X"] @ W0[v] for v in V}
-    H0 = torch.stack(list(P.values())).mean(0)
-    info["hub"]["mean_cos_to_hub"] = {
-        v: float(torch.nn.functional.cosine_similarity(P[v], H0, dim=1).mean()) for v in V}
     print(json.dumps(info, indent=1), flush=True)
 
     # ---- evaluate
-    done = json.loads(OUT.read_text())["rows"] if OUT.exists() else []
-    seen = {(r["donor"], r["recipient"], r["method"]) for r in done}
-    rows = list(done)
+    rows = json.loads(out_path.read_text())["rows"] if out_path.exists() else []
+    seen = {(r["donor"], r["recipient"], r["method"]) for r in rows}
 
     def save():
-        OUT.parent.mkdir(parents=True, exist_ok=True)
-        OUT.write_text(json.dumps({"split": SPLIT, "n_train": len(tr), "n_test_pairs": len(test),
-                                   "layers": layers, "fit": info, "rows": rows}, indent=1))
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps({"split": split_file, "seed": a.seed, "models": models, "ratio": a.ratio,
+                                        "n_train": len(tr), "test_pairs": test, "layers": layers, "fit": info,
+                                        "rows": rows}))
 
     for b in models:
         lb = layers[b]["dec"]
-        todo = [(a, meth) for a in models if a != b
-                for meth in ("direct", "hub", "hub-k256", "hub-unmasked", "hub-heldout:donor",
-                             "hub-heldout:recipient", "hub-random")
-                if (a, b, meth) not in seen]
+        todo = [(d, meth) for d in models if d != b for meth in a.methods if (d, b, meth) not in seen]
         if (b, b, "self") not in seen:
             todo.append((b, "self"))
         if not todo:
             continue
         rec = Recipient(HF[b])
-        for a, meth in todo:
-            la = layers[a]["enc"]
-            XA = Z(a, la, xs)
+        for d, meth in todo:
+            la = layers[d]["enc"]
+            XA = Z(d, la, xs)
             if meth == "self":
                 vecs = Z(b, lb, xs)
             elif meth == "direct":
-                vecs = apply_map(fit_rotation(Z(a, la, tr), Z(b, lb, tr), RATIO), XA, "mean")
+                vecs = apply_map(fit_rotation(Z(d, la, tr), Z(b, lb, tr), a.ratio), XA, "mean")
             elif meth.startswith("hub-heldout:"):
-                held = a if meth.endswith("donor") else b
-                m = hub_map(V, heldout[held], view_name(a, "enc"), view_name(b, "dec"))
-                vecs = apply_map(m, XA, "mean")
+                held = d if meth.endswith("donor") else b
+                vecs = apply_map(hub_map(V, heldout[held], vname(d, "enc"), vname(b, "dec")), XA, "mean")
             else:
-                views, W = hubs["hub" if meth == "hub-random" else meth]
-                m = hub_map(views, W, view_name(a, "enc"), view_name(b, "dec"))
-                if meth == "hub-random":
-                    m = random_rotation(m, 0)
-                vecs = apply_map(m, XA, "mean")
-            acc = rec.accuracy(test, vecs, lb, facts)
-            rows.append({"donor": a, "recipient": b, "method": meth, "la": la, "lb": lb, "acc": acc})
-            seen.add((a, b, meth))
-            print(f"{a:>20s} -> {b:<20s} {meth:26s} {acc:.3f}", flush=True)
+                m = hub_map(V, hubs["hub" if meth == "hub-random" else meth], vname(d, "enc"), vname(b, "dec"))
+                vecs = apply_map(random_rotation(m, a.seed) if meth == "hub-random" else m, XA, "mean")
+            hits = rec.outcomes(test, vecs, lb, facts)
+            acc = sum(hits) / len(hits)
+            rows.append({"donor": d, "recipient": b, "method": meth, "la": la, "lb": lb, "acc": acc,
+                         "hits": [int(h) for h in hits]})
+            seen.add((d, b, meth))
+            print(f"{d:>22s} -> {b:<22s} {meth:24s} {acc:.3f}", flush=True)
             save()
         del rec
     save()
-    print("->", OUT)
+    print("->", out_path)
 
 
 if __name__ == "__main__":
