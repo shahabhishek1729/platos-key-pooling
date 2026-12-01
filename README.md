@@ -105,8 +105,17 @@ well-known, unambiguous facts than on PopQA's long tail of entities.
 
 - **Fact dataset:** PopQA (16 relations, 13,065 unique subject–relation facts) plus the 26 factual relations of
   [LRE](https://github.com/evandez/relations) (9,646 facts), using zero-shot templates. I chose PopQA to try and match the
-  post's source and Claude found the closest match between this dataset and the properties of the data mentioned in the post (it matches the 16-relation count and the film-director example). Raw PopQA alone gives too few facts that two models both recall: about 1,000–1,600 per pair, against the post's
-  8,800 facts.
+  post's source and Claude found the closest match between this dataset and the properties of the data mentioned in the post (it matches the 16-relation count and the film-director example).
+  - **Shortfall:** raw PopQA gives too few facts that both models in a pair recall, about 1,000–1,600 per
+    pair (roughly 600–950 for training), against the post's 8,800 facts and up to 5,000 training facts.
+    Many PopQA subjects are obscure or ambiguous titles ("The Rescue", "Point of View"), so even 7B
+    models recall only 14–23% of them.
+  - **Partial fix:** I added LRE's well-known, unambiguous facts, which models recall at 30–51%. That
+    raises shared facts to 3,162–4,736 per pair (1,896–2,839 for training). That's still roughly half
+    the post's scale, and about 70% of shared facts now come from LRE, so results are also reported per
+    dataset (Finding 2).
+  - **Not tried:** few-shot prompts (they raise recall, but the post appears to be zero-shot),
+    filtering PopQA to popular subjects, and adding answer aliases for LRE.
 - **Recall check:** greedy decoding of 10 tokens. A fact is recalled if any answer alias of at least 3
   characters appears as whole words in the first line.
 
