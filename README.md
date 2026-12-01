@@ -19,6 +19,11 @@ I looked for code or data from the post, but in its absence, I just made my best
    artifact layers (layer 1–2).
 3. **A second fact set.** The effect holds on LRE as well as on PopQA, and is stronger for well-known
    facts.
+4. **One shared hub space for four models.** Fitting all four models into one space at once
+   (generalized Procrustes, after masking) matches the direct pairwise maps on all 12 directions
+   (hub ÷ direct: median 1.00, range 0.96–1.12). That holds when the hub is only 256-dimensional,
+   and when a model is added to the hub afterwards with a single fit against it. N maps replace
+   N(N−1), and none of the 8 cross-family pairs needed a map of its own.
 
 ## Results
 
@@ -84,11 +89,75 @@ early-layer picks are artifacts.
 Transfer works on both PopQA and LRE, which share no relation templates. It's much stronger on LRE's
 well-known, unambiguous facts than on PopQA's long tail of entities.
 
+### Finding 3: one shared hub space works as well as every pairwise map
+
+The post's closing question asks whether all models are rotated views of a single shared space. I
+tested that directly with all four models: Qwen2.5-1.5B, Granite-3.1-2B, Qwen2.5-7B and Mistral-7B.
+The models live in spaces of 1,536 to 4,096 dimensions.
+
+**Method** (`platogym/hub.py`):
+
+- Each model contributes its key at two layers: the one it was read at as a donor, and the one it
+  was written at as a recipient (from the pairwise runs above).
+- Each view is centered, outlier-masked and scaled to unit norm. Then a map with orthonormal columns
+  (W_v, of size d_v × k) takes every view into one k-dimensional hub. The maps minimize
+  Σ‖X_v W_v − H‖², alternating between "the hub is the average of the mapped views" and "each W_v is
+  the Procrustes solution to the hub".
+- A swap from A to B goes A → hub → B, which is the pairwise map R = W_B W_Aᵀ with the same global
+  scale as before. Everything stays closed-form.
+- The data is the 2,597 facts all four models recall: 1,567 for training and 520 test swaps. The
+  same swaps are used for every row below.
+
+| Donor → Recipient | Direct pairwise | Hub | Hub, k = 256 | Hub, donor held out | Hub, recipient held out | Hub, no masking | Random control | Self-swap |
+|---|---|---|---|---|---|---|---|---|
+| Qwen-1.5B → Granite-2B | 24.2% | 23.8% | 23.3% | 23.8% | 24.2% | 3.1% | 2.3% | 36.3% |
+| Granite-2B → Qwen-1.5B | 31.7% | 31.7% | 32.1% | 31.7% | 31.5% | 21.7% | 1.9% | 37.9% |
+| Qwen-7B → Mistral-7B | 36.5% | 35.6% | 34.4% | 35.8% | 35.8% | 2.5% | 2.1% | 43.3% |
+| Mistral-7B → Qwen-7B | 20.8% | 23.3% | 24.0% | 24.0% | 23.5% | 19.8% | 2.1% | 38.7% |
+| Qwen-1.5B → Mistral-7B * | 26.5% | 26.2% | 25.6% | 26.5% | 26.3% | 2.1% | 2.3% | 43.3% |
+| Granite-2B → Mistral-7B * | 42.1% | 41.7% | 40.0% | 41.7% | 41.5% | 41.7% | 1.9% | 43.3% |
+| Mistral-7B → Qwen-1.5B * | 31.3% | 31.9% | 33.7% | 33.1% | 32.3% | 18.5% | 2.1% | 37.9% |
+| Qwen-7B → Qwen-1.5B * | 28.5% | 28.5% | 28.8% | 29.0% | 28.1% | 27.9% | 2.5% | 37.9% |
+| Qwen-1.5B → Qwen-7B * | 14.8% | 14.2% | 14.2% | 14.4% | 14.4% | 30.8% | 1.9% | 38.7% |
+| Granite-2B → Qwen-7B * | 25.0% | 25.4% | 25.0% | 25.6% | 25.4% | 22.7% | 1.5% | 38.7% |
+| Mistral-7B → Granite-2B * | 33.7% | 33.7% | 34.4% | 33.5% | 33.7% | 33.7% | 1.7% | 36.3% |
+| Qwen-7B → Granite-2B * | 28.5% | 27.9% | 28.3% | 27.7% | 27.7% | 3.3% | 1.0% | 36.3% |
+| **Median** (retention) | **28.5%** (77%) | **28.2%** (76%) | **28.6%** (77%) | **28.4%** (76%) | **27.9%** (75%) | 20.8% (54%) | 2.0% (5%) | |
+
+\* Cross-family directions: the pairwise layer search never saw these pairs, so each model uses its
+layers from its own pair.
+
+What the table shows:
+
+- **One space is enough.** The hub matches the 12 direct maps (hub ÷ direct: median 1.00, range
+  0.96–1.12). Four maps into the hub do the work of twelve pairwise maps.
+- **A new model only needs to be aligned to the hub.** In the "held out" columns, the hub is fit on
+  the other three models, and the fourth is attached afterwards with one Procrustes fit to the hub
+  coordinates. It is never fit against its swap partner, yet it loses nothing (median 27.9–28.4%
+  vs. 28.5%).
+- **The shared part is low-dimensional.** A 256-dimensional hub does as well as the full
+  1,517-dimensional one, which is consistent with the post's compression result.
+- **Masking matters even more here.** Without it, transfer from a Qwen donor to a non-Qwen
+  recipient collapses to control level (2–3%). Transfer into a Qwen recipient loses 10–40% of its
+  value (e.g. Mistral → Qwen-1.5B: 31.9% → 18.5%). Directions without Qwen are unaffected
+  (Granite ↔ Mistral).
+- **The one exception supports the outlier story.** Qwen-1.5B → Qwen-7B does *better* unmasked
+  (30.8% vs. 14.8%). Both models come from the same family, so their massive-activation coordinates
+  seem to line up with each other and carry information that transfers. Masking throws that
+  information away. So outliers are shared within a family but not across families.
+
+Caveat: the hub's dimension (1,517) is close to the number of training facts (1,567), so the training
+fit is nearly exact by construction. The test-set swaps and the k = 256 hub are the real evidence.
+
 ## What this suggests
 
 - **The shared space is in the bulk coordinates.** The geometry that transfers lives in the ordinary
-  coordinates. Massive-activation coordinates are model-specific, probably play a non-semantic role
-  (attention sinks, for example), and need to be handled separately when aligning models.
+  coordinates. Massive-activation coordinates are specific to a model family, probably play a
+  non-semantic role (attention sinks, for example), and need to be handled separately when aligning
+  models across families.
+- **Four models behave like rotated views of one low-dimensional space.** Once outliers are masked,
+  a single 256-dimensional hub reproduces every pairwise map. A new model can join it with one fit.
+  That's a direct, if small-scale, yes to the post's universal-space question.
 - **Layer choice can be distorted.** If either model in a pair has massive activations, picking layers
   by transfer accuracy can quietly settle on early layers that avoid them. That changes what "where
   facts live" looks like for that pair.
@@ -97,8 +166,10 @@ well-known, unambiguous facts than on PopQA's long tail of entities.
 
 - Do massive activations explain part of the spread across the original 20 pairs? Pairs involving
   Qwen or other families with heavy outliers may be the ones with lower retention.
-- A single shared hub space: fit all N models jointly (generalized Procrustes, after masking), so N maps
-  replace N². This would test the post's closing question directly.
+- Does the hub keep working with more models, larger models and post-trained models? And what is the
+  smallest hub dimension that still works?
+- Within a family, can the outlier coordinates be aligned with each other instead of masked? That is
+  what Qwen-1.5B → Qwen-7B suggests.
 - Does masking also help the dark-memory recovery and the compression results?
 
 ## Setup and assumptions I made along the way

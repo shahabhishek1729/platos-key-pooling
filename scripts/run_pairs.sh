@@ -14,7 +14,7 @@ for pair in "${PAIRS[@]}"; do
   read -r A B GRID <<<"$pair"
   a=${A##*/}; b=${B##*/}; S="${a}__${b}"
   echo "=== $S ==="
-  uv run python -m platogym.splits --a "$a" --b "$b" 2>&1 | quiet
+  uv run python -m platogym.splits --models "$a" "$b" 2>&1 | quiet
   for M in "$A" "$B"; do uv run python -m platogym.keys --model "$M" --split "$S" 2>&1 | quiet; done
   for dir in "$A $B" "$B $A"; do
     read -r D R <<<"$dir"
