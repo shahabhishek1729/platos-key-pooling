@@ -1,4 +1,4 @@
-# PlatoGym
+# Plato's Key: pooling donors and a shared space
 
 My little extension on top of on Hazy Research's
 [Plato's Key](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key)
