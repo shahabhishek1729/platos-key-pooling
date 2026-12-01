@@ -95,38 +95,15 @@ rescaled to the donors' mean norm, because averaging shrinks it (`scripts/pool_d
 
 Scope: four models from three families, 1.5B–7B, all base models.
 
-### Finding 3: the attention-sink pitfall, and three ways to handle it
-
-On the original pipeline without a start token, these are the same test swaps at the same layers
-(`scripts/compare_fixes.py`):
-
-| Direction | No fix | Mask outlier coordinates | Drop facts with the subject at position 0 (P0rt) | Self-swap |
-|---|---|---|---|---|
-| Qwen2.5-1.5B → Granite | 3.2% | 25.5% | 30.8% | 33.8% |
-| Granite → Qwen2.5-1.5B | 20.5% | 34.0% | 32.1% | 41.0% |
-| Qwen2.5-7B → Mistral-7B | 3.7% | 39.3% | 16.4% | 48.3% |
-| Mistral-7B → Qwen2.5-7B | 18.2% | 28.1% | 21.2% | 42.0% |
-
-- Without a BOS token, the first token is an attention sink with massive activations. About 1% of facts
-  (23 of 2,839 training facts in the 7B pair) have their subject there. Their keys then dominate the
-  Frobenius-norm fit, and transfer falls to control level when Qwen is the donor.
-- Masking the coordinates whose spread is more than 20× the median (my first fix) works throughout.
-  Dropping position-0 facts works for the small pair but leaves two Qwen-7B facts ("The Road is a book
-  written by", "The Stand is …") with massive activations at position 1. That's enough to hold
-  Qwen-7B → Mistral at 16%.
-- With a start token there's nothing left to mask: no coordinate passes the 20× test. The start token also
-  changes what the models recall: Qwen-7B recalls 6,391 facts instead of 5,769, and Granite 5,060 instead
-  of 5,392.
-
 ### Smaller notes
 
-- **Where single-donor swaps fail** (`scripts/predict_transfer.py`): 74% of failed swaps are facts where
+- Where single-donor swaps fail (`scripts/predict_transfer.py`): 74% of failed swaps are facts where
   even the recipient's own key fails when swapped in. Transfer is 70% when the self-swap works and 10%
   when it doesn't. Reading the recipient's MLP as a Hebbian memory ("MLPs are Hebbian Memories"), a
   retrieval margin in its feature space ranks the remaining swaps about as well as plain key cosine does
   (AUC 0.61 vs. 0.63). It doesn't pick swap layers reliably without running swaps
   (`scripts/predict_layers.py`).
-- **Both fact sets work, and well-known facts transfer better** (rotation / self-swap, mean of 3 seeds):
+- Both fact sets work, and well-known facts transfer better (rotation / self-swap, mean of 3 seeds):
 
   | Direction | LRE | PopQA |
   |---|---|---|
@@ -135,7 +112,7 @@ On the original pipeline without a start token, these are the same test swaps at
   | Qwen2.5-7B → Mistral-7B | 45% / 53% | 32% / 46% |
   | Mistral-7B → Qwen2.5-7B | 50% / 56% | 29% / 45% |
 
-## Open questions
+## Some more questions:
 
 - How far does pooling go? Does it keep improving with more donors and larger models, and does a weighted
   or learned combination get closer to the "any donor succeeds" ceiling? Can pooled donors recover the
