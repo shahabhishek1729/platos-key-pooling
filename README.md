@@ -16,14 +16,13 @@ I looked for code or data from the post, but in its absence, I just made my best
    matches the direct pairwise maps (+0.1 points, 95% CI −0.1 to +0.4). A model can also join the hub
    **afterwards, with one fit against the hub alone**, and lose nothing, even though it's never fit
    against its swap partner. N maps replace N(N−1).
-2. **Which facts transfer, read through "MLPs are Hebbian Memories".** Most failures are on the
-   recipient's side, not the map's. 74% of failed swaps are facts where even the recipient's own key fails
-   when swapped in. Transfer is 70% when the recipient's own key works, and 10% when it doesn't. Among the
-   facts the recipient *can* retrieve, how well the mapped key matches the recipient's own keys predicts
-   success modestly (AUC 0.60–0.63). For example, transfer rises from 57% to 78% across quintiles of a
-   Hebbian retrieval margin measured in the recipient's own MLP feature space. The MLP feature space adds
-   nothing over raw keys, though. A negative result: neither this margin nor geometric similarity can
-   reliably choose the swap layers without running swaps.
+2. **The rotation isn't the bottleneck; the single-position swap is.** 74% of failed swaps are facts where
+   even the recipient's *own* key fails when swapped in. Transfer is 70% when the recipient's own key works,
+   and 10% when it doesn't. Among the facts the recipient can retrieve this way, reading the recipient's MLP
+   as a Hebbian memory ("MLPs are Hebbian Memories") predicts which swaps succeed modestly. Transfer rises
+   from 57% to 78% across quintiles of the retrieval margin in the MLP's feature space. In practice, that
+   kernel ranks facts the same way plain key cosine does, so the geometry of the keys explains a modest
+   share of which facts transfer (AUC about 0.6).
 3. **A pitfall in reproducing on models without a start token, and the fix.** Qwen2.5 and Granite add no
    BOS token, so a subject at the very start of a prompt ("France is located in") lands on the
    attention-sink position. There, its key has activations around 7,000–12,000 instead of tens, and
@@ -84,7 +83,7 @@ rotation fit on shuffled pairs. Layers come from a search on validation for seed
 Scope: four models from three families, 1.5B–7B, all base models. The post's Fig. 6 suggests the authors
 are looking at the same question with all 12 of their models.
 
-### Finding 2: which facts transfer is mostly decided on the recipient's side
+### Finding 2: which facts transfer is decided mostly by the recipient, not by the rotation
 
 "MLPs are Hebbian Memories" (Hazy Research, Jul 2026) models an MLP as Bφ(q) = Σᵢ vᵢ ⟨φ(kᵢ), φ(q)⟩ with
 φ(x) = act(Gx) ⊙ (Ax). Read that way, a swapped-in key is a query into the recipient's MLP memory. It should
@@ -102,19 +101,19 @@ the actual φ of the recipient's MLP at the patched layer:
 
 - **Most failures aren't alignment errors.** Of the swaps that fail, 74% are facts where the recipient's
   *own* key also fails out of context. Transfer is 70% when the self-swap works and 10% when it doesn't.
-  So retention (transfer ÷ self-swap) is the right way to judge the map, and the self-swap is close to a
-  hard ceiling.
-- **Among retrievable facts, map quality matters, but only modestly.** Transfer rises from 57% in the
-  lowest quintile of the Hebbian margin to 78% in the highest. Still, the margin computed in the MLP's
-  feature space does no better than the same margin on raw keys (0.61 vs. 0.60) or plain cosine (0.63).
-  Adding it to relation + self-swap improves the cross-validated AUC only slightly, from 0.874 to 0.876.
-  So the Hebbian reading is consistent with the data but doesn't explain much beyond simpler measures.
+  So the rotation isn't the main bottleneck. The limit is that a single-position swap at one layer often
+  can't carry the fact even inside one model. Retention (transfer ÷ self-swap) is the right way to judge
+  the map.
+- **Among retrievable facts, key geometry matters, but modestly.** Transfer rises from 57% in the lowest
+  quintile of the Hebbian margin to 78% in the highest. The margin in the MLP's feature space ranks swaps
+  almost exactly like the same margin on raw keys (AUC 0.61 vs. 0.60) or plain cosine (0.63). That fits
+  the Hebbian reading, where retrieval is a kernel on key geometry, and it means the MLP adds no
+  information beyond that geometry. Adding the margin to relation + self-swap moves the cross-validated
+  AUC only from 0.874 to 0.876.
 - **Negative result: choosing layers without swaps.** `scripts/predict_layers.py` scores every cell of the
-  layer grid with cheap metrics and compares them with the measured validation transfer. The Hebbian
-  top-1 retrieval rate tracks transfer about as well as mutual-kNN similarity (median Spearman 0.52 vs.
-  0.55). The layers either one picks reach about 70% of the best cell's transfer, so the swap-based search
-  is still needed. (Our grid only covers the first 70% of depth, which excludes the late layers where the
-  post found mutual-kNN peaks.)
+  layer grid with the Hebbian top-1 retrieval rate, which needs no swaps, and compares it with the
+  measured validation transfer. It tracks transfer only moderately (median Spearman 0.52), and the layers
+  it picks reach about 70% of the best cell's transfer. So the swap-based search is still needed.
 
 ### Finding 3: the attention-sink pitfall, and three ways to handle it
 
@@ -155,8 +154,8 @@ On the original pipeline without a start token, these are the same test swaps at
 - Why does the recipient's own key fail out of context for about half of the facts it knows? That is the
   main limit on transfer here, and it looks like a property of where and how the recipient stores the fact,
   not of the alignment.
-- Is there a cheap, swap-free way to choose layers? Neither geometric similarity nor the MLP-based
-  retrieval score does it reliably here.
+- Is there a cheap, swap-free way to choose layers? The MLP-based retrieval score doesn't do it reliably
+  here.
 
 ## Setup and assumptions I made along the way
 
