@@ -93,21 +93,6 @@ well-known, unambiguous facts than on PopQA's long tail of entities.
   block ℓ−1, during the prefill only.
 - **Sanity check:** writing back a recipient's own key keeps its original answer 95–97% of the time.
 
-## Reproduce
+I tested this on my personal laptop (Apple M5 Pro, 18/20 CPU/GPU, 48 GB of memory), and the full pipeline runs locally in ~2 hours.
 
-```bash
-uv sync
-mkdir -p data/lre   # put the JSON files from github.com/evandez/relations/tree/main/data/factual here
-uv run python -m platogym.data
-for m in Qwen/Qwen2.5-1.5B ibm-granite/granite-3.1-2b-base Qwen/Qwen2.5-7B mistralai/Mistral-7B-v0.1; do
-  uv run python -m platogym.recall --model $m
-done
-./scripts/run_pairs.sh                                   # splits, keys, swaps -> runs/*.json
-PYTHONPATH=. uv run python scripts/ablate_same_layers.py # runs/ablation_same_layers.json
-```
-
-Everything runs on one Apple M5 Pro with 48 GB of memory. The full pipeline takes about 2 hours.
-`runs/v1_popqa_only/` holds earlier results on a PopQA-only split with 608 training facts.
-
-The code lives at the repo root, not in `src/`, on purpose. In an iCloud-synced folder, macOS marks
-`.pth` files hidden and Python skips them, which breaks editable installs.
+Stored earlier results in `runs/v1_popqa_only/` which is a PopQA-only split with 608 training facts.
