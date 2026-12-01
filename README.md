@@ -14,7 +14,7 @@ Two model pairs, both directions. Training facts are ones both models recall (1,
 pair, 2,839 for the 7B pair). Test sets have 635 and 939 swaps. Numbers are test-set transfer
 accuracy, meaning the recipient produces the donor fact's answer.
 
-| Donor → Recipient | Plain rotation (post's method) | + outlier masking (ours) | Self-swap | Retention, plain → masked | Best control |
+| Donor → Recipient | Plain rotation (from the blog) | + Outlier masking | Self-swap | Retention, plain → masked | Best control |
 |---|---|---|---|---|---|
 | Qwen2.5-1.5B → Granite-3.1-2B | 10.7% | **26.5%** | 33.5% | 27% → **79%** | 2.7% |
 | Granite-3.1-2B → Qwen2.5-1.5B | 20.0% | **33.9%** | 38.7% | 42% → **87%** | 3.5% |
