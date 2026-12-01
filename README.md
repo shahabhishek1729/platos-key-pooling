@@ -101,12 +101,11 @@ well-known, unambiguous facts than on PopQA's long tail of entities.
   replace N². This would test the post's closing question directly.
 - Does masking also help the dark-memory recovery and the compression results?
 
-## Setup and assumptions (not stated in the post)
+## Setup and assumptions I made along the way
 
-- **Facts:** PopQA (16 relations, 13,065 unique subject–relation facts) plus the 26 factual relations of
-  [LRE](https://github.com/evandez/relations) (9,646 facts), using zero-shot templates. PopQA is our best
-  guess at the post's source: it matches the 16-relation count and the film-director example. Raw PopQA
-  alone gives too few facts that two models both recall: about 1,000–1,600 per pair, against the post's
+- **Fact dataset:** PopQA (16 relations, 13,065 unique subject–relation facts) plus the 26 factual relations of
+  [LRE](https://github.com/evandez/relations) (9,646 facts), using zero-shot templates. I chose PopQA to try and match the
+  post's source and Claude found the closest match between this dataset and the properties of the data mentioned in the post (it matches the 16-relation count and the film-director example). Raw PopQA alone gives too few facts that two models both recall: about 1,000–1,600 per pair, against the post's
   8,800 facts.
 - **Recall check:** greedy decoding of 10 tokens. A fact is recalled if any answer alias of at least 3
   characters appears as whole words in the first line.
