@@ -28,8 +28,9 @@ rotation and a rotation fit on shuffled pairs.
 
 ### Finding 1: massive activations break the plain rotation, and masking them fixes it
 
-From layer ~3 onward, Qwen2.5 keys have 17–29 "massive activation" coordinates, with values near 7,000
-against single digits elsewhere. Five of them hold ~92% of the key variance. Granite and Mistral keys
+From layer ~3 onward, Qwen2.5 keys have 17–33 "massive activation" coordinates, with values up to
+~7,000 (1.5B) and ~12,000 (7B) against single digits elsewhere. Five of them hold 92% (1.5B) and 96%
+(7B) of the key variance. Granite and Mistral keys
 have none at the layers we use. These coordinates dominate both the Procrustes fit and the global scale.
 
 - **Qwen as donor:** with the plain rotation, the layer search avoids every layer where the outliers

@@ -2,7 +2,7 @@
 
 *Abhishek Shah · DRAFT · building on [Plato's Key](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key) by Vivien Cheng, Jerry Liu, Morris Yau, and Chris Ré*
 
-**TL;DR:** Plato's Key showed that one rotation plus one global scale is enough for one LLM to read another LLM's factual "keys". We reproduced it from scratch on a laptop and hit a problem with Qwen. A handful of *massive-activation* coordinates (about 20 out of 1,536–3,584) dominate Qwen's hidden states and break the rotation. Leaving those coordinates out of the fit raises transfer accuracy 1.3–3.2× and brings retention from 24–48% up to **66–87%**, around the original post's 73% median. The effect also holds on a second, independent fact dataset.
+**TL;DR:** Plato's Key showed that one rotation plus one global scale is enough for one LLM to read another LLM's factual "keys". We reproduced it from scratch on a laptop and hit a problem with Qwen. A handful of *massive-activation* coordinates (17–33 out of 1,536–3,584) dominate Qwen's hidden states and break the rotation. Leaving those coordinates out of the fit raises transfer accuracy 1.3–3.2× and brings retention from 24–48% up to **66–87%**, around the original post's 73% median. The effect also holds on a second, independent fact dataset.
 
 ---
 
@@ -16,7 +16,7 @@ We wanted to see this for ourselves, so we rebuilt the pipeline. That meant fact
 
 Our first run with Qwen as the donor gave strange results. Transfer was barely above the random-rotation control. Stranger still, the layer search kept picking **layer 1**, where facts haven't been looked up yet.
 
-The cause was hiding in the coordinates. From layer ~3 onward, Qwen2.5 keys have 17–29 coordinates with values around **7,000**, while every other coordinate is in single digits. Five of them hold **~92%** of the variance across keys. These are the "massive activations" described by Sun et al. (2024, *Massive Activations in Large Language Models*), and they're poison for a Frobenius-norm fit:
+The cause was hiding in the coordinates. From layer ~3 onward, Qwen2.5 keys have 17–33 coordinates with values up to **~7,000** (1.5B) and **~12,000** (7B), while every other coordinate is in single digits. Five of them hold **92–96%** of the variance across keys. These are the "massive activations" described by Sun et al. (2024, *Massive Activations in Large Language Models*), and they're poison for a Frobenius-norm fit:
 
 - **The rotation** spends most of its effort aligning those few coordinates.
 - **The global scale** s = ‖B̃‖/‖Ã‖ gets set by them, which squashes everything else when Qwen is the donor.
@@ -36,8 +36,6 @@ The fix is simple. Flag every coordinate whose standard deviation across trainin
 *Test-set transfer accuracy, 635–939 swaps per direction. Random and shuffled rotation controls stay at 1.5–3.7%.*
 
 **Is the gain just a different layer choice?** No. At identical layers, the plain rotation from Qwen2.5-7B into Mistral gets **3.8%**, the masked one gets **38.8%**, and we see the same pattern in every direction. Without masking, mid-depth Qwen keys are essentially unreadable by another model. The plain rotation's "best layer 1" was an artifact: it was the last layer before the loud coordinates show up.
-
-[FIGURE: plain vs. masked accuracy at matched layers, per direction]
 
 ## Bonus: it works on a different fact dataset too
 
