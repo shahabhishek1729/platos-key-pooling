@@ -7,6 +7,7 @@ Usage:  uv run python scripts/summarize.py > runs/summary.md
 """
 
 import json
+from collections import defaultdict
 from pathlib import Path
 from statistics import median
 
@@ -132,6 +133,48 @@ if res8:
         hub = median(np.mean(H[0][(a, b, "hub")]) for a, b in ds)
         dr = median(np.mean(H[0][(a, b, "direct")]) for a, b in ds)
         pr(f"- {SHORT[m]}: {hub:.1%} / {dr:.1%}")
+
+# ---------------------------------------------------------------- pooling donors in the hub
+pools = [(Path(f"runs/hub/pool_hub4{sfx}.json"), Path(f"runs/hub/hub4{sfx}.json")) for sfx in ("", "__s1", "__s2")]
+pools = [(json.loads(p.read_text()), json.loads(h.read_text())) for p, h in pools if p.exists() and h.exists()]
+if pools:
+    pr("\n## Pooling three donors in the hub (4-model split)\n")
+    recips = sorted({r["recipient"] for P, _ in pools for r in P["rows"]})
+    meths = ["pool3-hub", "pool3-hub-norm", "pool3-direct-norm"]
+    pr(f"{len(pools)} seed(s). Best single donor = the donor with the highest hub transfer into that recipient "
+       "(chosen with hindsight on the test set).\n")
+    pr("| Recipient | Mean single donor (hub) | Best single donor | " + " | ".join(meths) +
+       " | Pool of 2 (mean) | Any donor succeeds | Self |")
+    pr("|---" * (len(meths) + 6) + "|")
+    diffs = {m: [] for m in meths}
+    for b in recips:
+        cells = defaultdict(list)
+        for P, Hb in pools:
+            H = {(r["donor"], r["recipient"], r["method"]): np.asarray(r["hits"]) for r in Hb["rows"]}
+            Pr = {r["method"]: np.asarray(r["hits"]) for r in P["rows"] if r["recipient"] == b}
+            if not all(m in Pr for m in meths):
+                continue
+            singles = {d: H[(d, b, "hub")] for d in Hb["models"] if d != b}
+            best = max(singles, key=lambda d: singles[d].mean())
+            cells["mean"].append(np.mean([v.mean() for v in singles.values()]))
+            cells["best"].append(singles[best].mean())
+            for m in meths:
+                cells[m].append(Pr[m].mean())
+                diffs[m].append(Pr[m] - singles[best])
+            cells["pool2"].append(np.mean([v.mean() for k, v in Pr.items() if k.startswith("pool2")]))
+            cells["any"].append(np.max(np.stack(list(singles.values())), 0).mean())
+            cells["self"].append(H[(b, b, "self")].mean())
+        if not cells:
+            continue
+        f = lambda k: f"{np.mean(cells[k]):.1%}"  # noqa: E731
+        pr(f"| {SHORT[b]} | {f('mean')} | {f('best')} | " + " | ".join(f(m) for m in meths) +
+           f" | {f('pool2')} | {f('any')} | {f('self')} |")
+    for m in meths:
+        if diffs[m]:
+            d = np.concatenate(diffs[m])
+            bs = [np.concatenate([x[rng.integers(0, len(x), len(x))] for x in diffs[m]]).mean() for _ in range(500)]
+            pr(f"\n{m} − best single donor (paired, pooled over recipients and seeds): {d.mean():+.2%} "
+               f"[{np.percentile(bs, 2.5):+.2%}, {np.percentile(bs, 97.5):+.2%}]")
 
 pt = Path("runs/predict_transfer.json")
 if pt.exists():

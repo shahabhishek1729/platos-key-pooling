@@ -56,6 +56,23 @@ hub ÷ direct per direction: median 1.00, range 0.98–1.04
 | Granite-2B → Mistral-7B | 40.5% | 40.7% | 37.6% | 40.2% | 40.7% | 2.3% | 51.9% |
 | Qwen-7B → Mistral-7B | 41.3% | 41.4% | 38.5% | 41.6% | 41.7% | 2.3% | 51.9% |
 
+## Pooling three donors in the hub (4-model split)
+
+3 seed(s). Best single donor = the donor with the highest hub transfer into that recipient (chosen with hindsight on the test set).
+
+| Recipient | Mean single donor (hub) | Best single donor | pool3-hub | pool3-hub-norm | pool3-direct-norm | Pool of 2 (mean) | Any donor succeeds | Self |
+|---|---|---|---|---|---|---|---|---|
+| Mistral-7B | 40.6% | 41.4% | 43.4% | 45.4% | 45.9% | 44.0% | 52.6% | 51.9% |
+| Qwen-1.5B | 38.5% | 40.0% | 40.6% | 41.2% | 40.8% | 40.7% | 49.7% | 52.0% |
+| Qwen-7B | 44.7% | 46.3% | 50.8% | 50.5% | 50.6% | 48.9% | 57.0% | 55.7% |
+| Granite-2B | 34.5% | 35.6% | 37.9% | 39.1% | 39.7% | 38.1% | 44.8% | 40.5% |
+
+pool3-hub − best single donor (paired, pooled over recipients and seeds): +2.32% [+1.48%, +3.25%]
+
+pool3-hub-norm − best single donor (paired, pooled over recipients and seeds): +3.22% [+2.53%, +3.88%]
+
+pool3-direct-norm − best single donor (paired, pooled over recipients and seeds): +3.40% [+2.58%, +4.11%]
+
 ## Which facts transfer (4-model hub split, direct maps, seed 0)
 
 ```

@@ -10,26 +10,26 @@ I looked for code or data from the post, but in its absence, I just made my best
 
 ## What this adds beyond the original post
 
-1. **One shared hub space for four models.** The post's Fig. 6 asks whether all models can be aligned in a
-   single representation space. I fit Qwen2.5-1.5B, Granite-3.1-2B, Qwen2.5-7B and Mistral-7B into one hub
-   (generalized Procrustes, still closed-form). On all 12 directions and 3 seeds, swapping through the hub
-   matches the direct pairwise maps (+0.1 points, 95% CI −0.1 to +0.4). A model can also join the hub
-   **afterwards, with one fit against the hub alone**, and lose nothing, even though it's never fit
-   against its swap partner. N maps replace N(N−1).
-2. **The rotation isn't the bottleneck; the single-position swap is.** 74% of failed swaps are facts where
-   even the recipient's *own* key fails when swapped in. Transfer is 70% when the recipient's own key works,
-   and 10% when it doesn't. Among the facts the recipient can retrieve this way, reading the recipient's MLP
-   as a Hebbian memory ("MLPs are Hebbian Memories") predicts which swaps succeed modestly. Transfer rises
-   from 57% to 78% across quintiles of the retrieval margin in the MLP's feature space. In practice, that
-   kernel ranks facts the same way plain key cosine does, so the geometry of the keys explains a modest
-   share of which facts transfer (AUC about 0.6).
-3. **A pitfall in reproducing on models without a start token, and the fix.** Qwen2.5 and Granite add no
-   BOS token, so a subject at the very start of a prompt ("France is located in") lands on the
-   attention-sink position. There, its key has activations around 7,000–12,000 instead of tens, and
-   about 1% of facts like this wreck the rotation fit. [P0rt's rerun](https://github.com/P0rt/platos-key-small-models)
-   found this first and drops those facts. I show that dropping misses "The Road" / "The Stand", whose
-   massive activations sit at position 1. Two such facts out of 2,839 keep Qwen-7B → Mistral at 16% instead
-   of about 40%. **Prepending a start token fixes every case**, and it's what every result below uses.
+1. **Keys from several donors add up.** For the same fact, mapping the keys of three different models
+   into a recipient and averaging them transfers better than the *best* single donor, chosen with
+   hindsight: +3.2 points (95% CI 2.5 to 3.9) over 4 recipients and 3 seeds. The gain shows up on every
+   recipient, and it closes 10–71% of the gap between the best donor and the recipient's own key. I
+   haven't found this done before. It suggests the donors' errors are partly independent around a
+   shared target, which is what a common geometry would predict.
+2. **Plato's Key through one shared space.** The post's Fig. 6 asks whether all models can be aligned in a
+   single representation space, and it leaves "one rotation per model" untested. I fit four models into
+   one hub with the multi-way Generalized Procrustes alignment of
+   [Achara et al. (ICML 2026)](https://arxiv.org/abs/2602.06205), and tested it with the post's causal
+   key swaps rather than retrieval. Swapping through the hub matches the direct pairwise maps on all 12
+   directions (+0.1 points, CI −0.1 to +0.4). A model attached *afterwards*, with one fit against the hub
+   alone, loses nothing.
+3. **A pitfall when reproducing on models without a start token.** Qwen2.5 and Granite add no BOS token,
+   so a subject at the start of a prompt lands on the attention-sink position. There, its key has values
+   in the thousands, and about 1% of facts like this wreck the rotation fit.
+   [P0rt's rerun](https://github.com/P0rt/platos-key-small-models) found this first and drops those facts.
+   Dropping misses cases where the massive activations sit at position 1, though: two such facts out of
+   2,839 keep Qwen-7B → Mistral at 16% instead of about 40%. Prepending a start token fixes every case.
+   Every result below uses it.
 
 ## Results
 
@@ -50,19 +50,38 @@ the donor's subject, swapped in at the same layer. "Best control" is the higher 
 rotation fit on shuffled pairs. Layers come from a search on validation for seed 0 and are reused for seeds
 1–2. Full tables are in [`runs/summary.md`](runs/summary.md).
 
-### Finding 1: one hub space works as well as every pairwise map
+### Finding 1: pooling several donors beats the best single donor
 
-**Method** (`platogym/hub.py`):
+These results use the 2,666 facts all four models (Qwen2.5-1.5B, Granite-3.1-2B, Qwen2.5-7B, Mistral-7B)
+recall: about 1,590 for training and about 535 test swaps per seed. For each recipient B and each test
+swap, the keys for fact x from the other three models are mapped into B and averaged. The average is then
+rescaled to the donors' mean norm, because averaging shrinks it (`scripts/pool_donors.py`).
+
+| Recipient (3 seeds) | Mean single donor | Best single donor | **Pool of 3** | Pool of 2 (mean) | Any donor succeeds | Self-swap |
+|---|---|---|---|---|---|---|
+| Qwen2.5-1.5B | 38.5% | 40.0% | **41.2%** | 40.7% | 49.7% | 52.0% |
+| Granite-3.1-2B | 34.5% | 35.6% | **39.1%** | 38.1% | 44.8% | 40.5% |
+| Qwen2.5-7B | 44.7% | 46.3% | **50.5%** | 48.9% | 57.0% | 55.7% |
+| Mistral-7B | 40.6% | 41.4% | **45.4%** | 44.0% | 52.6% | 51.9% |
+
+- **Pooling beats the best donor on every recipient,** by +3.2 points on average (paired bootstrap CI
+  2.5 to 3.9). Two donors already help, and three help more.
+- **It doesn't need the hub.** Averaging the three direct pairwise maps in B's space works the same
+  (+3.4, CI 2.6 to 4.1), and so does pooling in the hub without rescaling (+2.3). The gain comes from the
+  shared geometry, not from one particular map.
+- **There's room left.** In the "any donor succeeds" column, at least one single donor gets it right
+  for 45–57% of facts, so a better combination than a plain average could gain more.
+
+### Finding 2: one hub space works as well as every pairwise map
+
+**Method** (`platogym/hub.py`, following Achara et al.'s multi-way GPA without their geometry correction):
 
 - Each model contributes its key at two layers: the one it's read at as a donor and the one it's written at
   as a recipient (from the pairwise runs).
 - Each view is centered and scaled to unit norm. Then a map with orthonormal columns, W_v (d_v × k), takes
-  every view into one k-dimensional hub. The maps minimize Σ‖X_v W_v − H‖², alternating between "the hub
-  is the average of the mapped views" and "each W_v is the Procrustes solution to the hub".
+  every view into one k-dimensional hub. The maps minimize Σ‖X_v W_v − H‖².
 - A swap from A to B goes A → hub → B, which is the pairwise map R = W_B W_Aᵀ with the same global scale as
   before.
-- The data is the 2,666 facts all four models recall: about 1,590 for training and about 535 test swaps per
-  seed. Every method uses the same swaps.
 
 | Method (12 directions, 3 seeds) | Median transfer | Median retention | Paired difference vs. direct |
 |---|---|---|---|
@@ -73,47 +92,13 @@ rotation fit on shuffled pairs. Layers come from a search on validation for seed
 | Hub, k = 256 | 37.6% [36.4, 38.7] | 76% | −1.1 [−1.5, −0.8] |
 | Random hub map (control) | 2.5% | 5% | |
 
-- **One space is enough.** Hub ÷ direct is 0.98–1.04 across the 12 directions. 8 of the 12 directions,
-  like Qwen-1.5B → Mistral-7B, never had a pairwise layer search of their own.
+- **One space is enough.** Hub ÷ direct is 0.98–1.04 across the 12 directions, including 8 directions
+  that never had a pairwise layer search of their own.
 - **A new model only has to be aligned to the hub.** In the held-out rows, the hub is fit on the other
-  three models, and the fourth is then attached by one Procrustes fit to the hub coordinates.
-- **Most of it fits in 256 dimensions**, at a cost of about 1 point. That's consistent with the post's
-  compression result.
+  three models, and the fourth is attached by one Procrustes fit to the hub coordinates.
+- **Most of it fits in 256 dimensions,** at a cost of about 1 point.
 
-Scope: four models from three families, 1.5B–7B, all base models. The post's Fig. 6 suggests the authors
-are looking at the same question with all 12 of their models.
-
-### Finding 2: which facts transfer is decided mostly by the recipient, not by the rotation
-
-"MLPs are Hebbian Memories" (Hazy Research, Jul 2026) models an MLP as Bφ(q) = Σᵢ vᵢ ⟨φ(kᵢ), φ(q)⟩ with
-φ(x) = act(Gx) ⊙ (Ax). Read that way, a swapped-in key is a query into the recipient's MLP memory. It should
-retrieve the right fact when it lands closer, in φ-space, to that fact's own keys than to keys of facts with
-other answers. `scripts/predict_transfer.py` scores every test swap of the 4-model split (6,420 swaps) with
-the actual φ of the recipient's MLP at the patched layer:
-
-| Predictor | AUC for "swap succeeds" | AUC among facts whose self-swap works |
-|---|---|---|
-| Recipient's own key works (self-swap hit) | **0.81** | — |
-| Relation alone (cross-validated) | 0.77 | |
-| Hebbian margin in the recipient's MLP feature space | 0.54 | **0.61** |
-| Same margin on raw keys (no MLP) | 0.52 | 0.60 |
-| Cosine of mapped key to recipient's own key | 0.48 | 0.63 |
-
-- **Most failures aren't alignment errors.** Of the swaps that fail, 74% are facts where the recipient's
-  *own* key also fails out of context. Transfer is 70% when the self-swap works and 10% when it doesn't.
-  So the rotation isn't the main bottleneck. The limit is that a single-position swap at one layer often
-  can't carry the fact even inside one model. Retention (transfer ÷ self-swap) is the right way to judge
-  the map.
-- **Among retrievable facts, key geometry matters, but modestly.** Transfer rises from 57% in the lowest
-  quintile of the Hebbian margin to 78% in the highest. The margin in the MLP's feature space ranks swaps
-  almost exactly like the same margin on raw keys (AUC 0.61 vs. 0.60) or plain cosine (0.63). That fits
-  the Hebbian reading, where retrieval is a kernel on key geometry, and it means the MLP adds no
-  information beyond that geometry. Adding the margin to relation + self-swap moves the cross-validated
-  AUC only from 0.874 to 0.876.
-- **Negative result: choosing layers without swaps.** `scripts/predict_layers.py` scores every cell of the
-  layer grid with the Hebbian top-1 retrieval rate, which needs no swaps, and compares it with the
-  measured validation transfer. It tracks transfer only moderately (median Spearman 0.52), and the layers
-  it picks reach about 70% of the best cell's transfer. So the swap-based search is still needed.
+Scope: four models from three families, 1.5B–7B, all base models.
 
 ### Finding 3: the attention-sink pitfall, and three ways to handle it
 
@@ -134,28 +119,35 @@ On the original pipeline without a start token, these are the same test swaps at
   Dropping position-0 facts works for the small pair but leaves two Qwen-7B facts ("The Road is a book
   written by", "The Stand is …") with massive activations at position 1. That's enough to hold
   Qwen-7B → Mistral at 16%.
-- With a start token there's nothing left to mask: no coordinate passes the 20× test, and masking changes
-  no result. Transfer at the newly searched layers is 34–43% (Results). The start token also changes what
-  the models recall: Qwen-7B recalls 6,391 facts instead of 5,769, and Granite 5,060 instead of 5,392.
+- With a start token there's nothing left to mask: no coordinate passes the 20× test. The start token also
+  changes what the models recall: Qwen-7B recalls 6,391 facts instead of 5,769, and Granite 5,060 instead
+  of 5,392.
 
-### Also: the effect holds on both fact sets, and is stronger on well-known facts
+### Smaller notes
 
-| Direction (mean of 3 seeds) | LRE: rotation / self-swap | PopQA: rotation / self-swap |
-|---|---|---|
-| Qwen2.5-1.5B → Granite | 40% / 47% | 22% / 29% |
-| Granite → Qwen2.5-1.5B | 45% / 54% | 24% / 43% |
-| Qwen2.5-7B → Mistral-7B | 45% / 53% | 32% / 46% |
-| Mistral-7B → Qwen2.5-7B | 50% / 56% | 29% / 45% |
+- **Where single-donor swaps fail** (`scripts/predict_transfer.py`): 74% of failed swaps are facts where
+  even the recipient's own key fails when swapped in. Transfer is 70% when the self-swap works and 10%
+  when it doesn't. Reading the recipient's MLP as a Hebbian memory ("MLPs are Hebbian Memories"), a
+  retrieval margin in its feature space ranks the remaining swaps about as well as plain key cosine does
+  (AUC 0.61 vs. 0.63). It doesn't pick swap layers reliably without running swaps
+  (`scripts/predict_layers.py`).
+- **Both fact sets work, and well-known facts transfer better** (rotation / self-swap, mean of 3 seeds):
+
+  | Direction | LRE | PopQA |
+  |---|---|---|
+  | Qwen2.5-1.5B → Granite | 40% / 47% | 22% / 29% |
+  | Granite → Qwen2.5-1.5B | 45% / 54% | 24% / 43% |
+  | Qwen2.5-7B → Mistral-7B | 45% / 53% | 32% / 46% |
+  | Mistral-7B → Qwen2.5-7B | 50% / 56% | 29% / 45% |
 
 ## Open questions
 
-- Does the hub still hold with all 12 of the post's models, with post-trained models, and with larger
-  models? And what's the smallest hub dimension that still works?
-- Why does the recipient's own key fail out of context for about half of the facts it knows? That is the
-  main limit on transfer here, and it looks like a property of where and how the recipient stores the fact,
-  not of the alignment.
-- Is there a cheap, swap-free way to choose layers? The MLP-based retrieval score doesn't do it reliably
-  here.
+- How far does pooling go? Does it keep improving with more donors and larger models, and does a weighted
+  or learned combination get closer to the "any donor succeeds" ceiling? Can pooled donors recover the
+  post's dark memories better than one donor?
+- Does the hub hold with all 12 of the post's models, with post-trained models, and with larger models?
+- Why does the recipient's own key fail out of context for about half of the facts it knows? That's the
+  main limit on transfer here.
 
 ## Setup and assumptions I made along the way
 
