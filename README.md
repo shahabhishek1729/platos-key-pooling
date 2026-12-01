@@ -10,7 +10,7 @@ I looked for code or data from the post, but in its absence, I just made my best
 
 ## What this adds beyond the original post
 
-1. **A failure mode, and a fix.** Qwen2.5's hidden states have a few dozen "massive activation"
+1. **A failure mode, and a fix.** Qwen2.5's hidden states have 17–33 "massive activation"
    coordinates that break the plain rotation. When Qwen is the donor, its mid-depth keys transfer at
    control level. Leaving those coordinates out of the fit keeps the method closed-form and raises
    transfer 1.3–3.2×, taking retention from 24–48% to 66–87%.
