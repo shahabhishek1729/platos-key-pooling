@@ -1,0 +1,82 @@
+[
+  {
+    "donor": "Qwen2.5-7B",
+    "recipient": "Mistral-7B-v0.1",
+    "layers_from": "plain-search layers",
+    "la": 2,
+    "lb": 7,
+    "n_test": 939,
+    "plain": 0.12034078807241747,
+    "masked": 0.12034078807241747
+  },
+  {
+    "donor": "Qwen2.5-7B",
+    "recipient": "Mistral-7B-v0.1",
+    "layers_from": "masked-search layers",
+    "la": 20,
+    "lb": 10,
+    "n_test": 939,
+    "plain": 0.038338658146964855,
+    "masked": 0.3876464323748669
+  },
+  {
+    "donor": "granite-3.1-2b-base",
+    "recipient": "Qwen2.5-1.5B",
+    "layers_from": "plain-search layers",
+    "la": 25,
+    "lb": 13,
+    "n_test": 635,
+    "plain": 0.2,
+    "masked": 0.2803149606299213
+  },
+  {
+    "donor": "granite-3.1-2b-base",
+    "recipient": "Qwen2.5-1.5B",
+    "layers_from": "masked-search layers",
+    "la": 22,
+    "lb": 20,
+    "n_test": 635,
+    "plain": 0.2125984251968504,
+    "masked": 0.33858267716535434
+  },
+  {
+    "donor": "Mistral-7B-v0.1",
+    "recipient": "Qwen2.5-7B",
+    "layers_from": "plain-search layers",
+    "la": 18,
+    "lb": 15,
+    "n_test": 939,
+    "plain": 0.21299254526091588,
+    "masked": 0.25026624068157616
+  },
+  {
+    "donor": "Mistral-7B-v0.1",
+    "recipient": "Qwen2.5-7B",
+    "layers_from": "masked-search layers",
+    "la": 8,
+    "lb": 17,
+    "n_test": 939,
+    "plain": 0.18210862619808307,
+    "masked": 0.28008519701810436
+  },
+  {
+    "donor": "Qwen2.5-1.5B",
+    "recipient": "granite-3.1-2b-base",
+    "layers_from": "plain-search layers",
+    "la": 1,
+    "lb": 7,
+    "n_test": 635,
+    "plain": 0.10708661417322834,
+    "masked": 0.10708661417322834
+  },
+  {
+    "donor": "Qwen2.5-1.5B",
+    "recipient": "granite-3.1-2b-base",
+    "layers_from": "masked-search layers",
+    "la": 11,
+    "lb": 17,
+    "n_test": 635,
+    "plain": 0.031496062992125984,
+    "masked": 0.26456692913385826
+  }
+]
