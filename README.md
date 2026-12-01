@@ -2,11 +2,8 @@
 
 My little extension on top of on Hazy Research's
 [Plato's Key](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key)
-(Cheng, Liu, Yau, Ré — Nov 2026). The main claim: one LLM's hidden state at a subject token (its key),
-mapped by a closed-form rotation plus one global scale, can replace another LLM's key and make the
-recipient recall the donor's fact.
+(Cheng, Liu, Yau, Ré — Nov 2026). 
 
-I looked for code or data from the post, but in its absence, I just made my best guess as to how to most faithfully re-implement.
 
 ## What this adds beyond the original post
 
@@ -16,7 +13,7 @@ I looked for code or data from the post, but in its absence, I just made my best
    recipient, and it closes 10–71% of the gap between the best donor and the recipient's own key. I
    haven't found this done before. It suggests the donors' errors are partly independent around a
    shared target, which is what a common geometry would predict.
-2. **Plato's Key through one shared space.** The post's Fig. 6 asks whether all models can be aligned in a
+2. **Plato's Key through one shared space.** Fig. 6 from the original blog asks whether all models can be aligned in a
    single representation space, and it leaves "one rotation per model" untested. I fit four models into
    one hub with the multi-way Generalized Procrustes alignment of
    [Achara et al. (ICML 2026)](https://arxiv.org/abs/2602.06205), and tested it with the post's causal
