@@ -7,26 +7,24 @@ My little extension on top of on Hazy Research's
 
 ## What this adds beyond the original post
 
-1. **Keys from several donors add up.** For the same fact, mapping the keys of three different models
+1. For the same fact, mapping the keys of three different models
    into a recipient and averaging them transfers better than the *best* single donor, chosen with
    hindsight: +3.2 points (95% CI 2.5 to 3.9) over 4 recipients and 3 seeds. The gain shows up on every
    recipient, and it closes 10–71% of the gap between the best donor and the recipient's own key. I
    haven't found this done before. It suggests the donors' errors are partly independent around a
    shared target, which is what a common geometry would predict.
-2. **Plato's Key through one shared space.** Fig. 6 from the original blog asks whether all models can be aligned in a
+2. The original blog asks whether all models can be aligned in a
    single representation space, and it leaves "one rotation per model" untested. I fit four models into
    one hub with the multi-way Generalized Procrustes alignment of
    [Achara et al. (ICML 2026)](https://arxiv.org/abs/2602.06205), and tested it with the post's causal
    key swaps rather than retrieval. Swapping through the hub matches the direct pairwise maps on all 12
    directions (+0.1 points, CI −0.1 to +0.4). A model attached *afterwards*, with one fit against the hub
    alone, loses nothing.
-3. **A pitfall when reproducing on models without a start token.** Qwen2.5 and Granite add no BOS token,
+3. A pitfall when reproducing on models without a start token. Qwen2.5 and Granite add no BOS token,
    so a subject at the start of a prompt lands on the attention-sink position. There, its key has values
    in the thousands, and about 1% of facts like this wreck the rotation fit.
-   [P0rt's rerun](https://github.com/P0rt/platos-key-small-models) found this first and drops those facts.
    Dropping misses cases where the massive activations sit at position 1, though: two such facts out of
-   2,839 keep Qwen-7B → Mistral at 16% instead of about 40%. Prepending a start token fixes every case.
-   Every result below uses it.
+   2,839 keep Qwen-7B → Mistral at 16% instead of about 40%. Prepending a start token fixes every case, and this is part of every result below.
 
 ## Results
 
