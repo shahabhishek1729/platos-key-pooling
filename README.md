@@ -1,12 +1,12 @@
 # PlatoGym
 
-An independent reproduction and extension of Hazy Research's
+My little extension on top of on Hazy Research's
 [Plato's Key](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key)
-(Cheng, Liu, Yau, Ré — Nov 2026). The claim: one LLM's hidden state at a subject token (its "key"),
+(Cheng, Liu, Yau, Ré — Nov 2026). The main claim: one LLM's hidden state at a subject token (its key),
 mapped by a closed-form rotation plus one global scale, can replace another LLM's key and make the
 recipient recall the donor's fact.
 
-No code or data was released with the post, so everything here is a re-implementation from the text.
+I looked for code or data from the post, but in its absence, I just made my best guess as to how to most faithfully re-implement.
 
 ## Results
 
