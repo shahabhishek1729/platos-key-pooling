@@ -8,6 +8,18 @@ recipient recall the donor's fact.
 
 I looked for code or data from the post, but in its absence, I just made my best guess as to how to most faithfully re-implement.
 
+## What this adds beyond the original post
+
+1. **A failure mode, and a fix.** Qwen2.5's hidden states have a few dozen "massive activation"
+   coordinates that break the plain rotation. When Qwen is the donor, its mid-depth keys transfer at
+   control level. Leaving those coordinates out of the fit keeps the method closed-form and raises
+   transfer 1.3–3.2×, taking retention from 24–48% to 66–87%.
+2. **Evidence that the gain comes from the masking itself.** A same-layer ablation separates it from
+   layer choice. It also shows that, without masking, the layer search for Qwen pairs settles on
+   artifact layers (layer 1–2).
+3. **A second fact set.** The effect holds on LRE as well as on PopQA, and is stronger for well-known
+   facts.
+
 ## Results
 
 Two model pairs, both directions. Training facts are ones both models recall (1,896 for the small
@@ -30,13 +42,17 @@ rotation and a rotation fit on shuffled pairs.
 
 From layer ~3 onward, Qwen2.5 keys have 17–33 "massive activation" coordinates, with values up to
 ~7,000 (1.5B) and ~12,000 (7B) against single digits elsewhere. Five of them hold 92% (1.5B) and 96%
-(7B) of the key variance. Granite and Mistral keys
-have none at the layers we use. These coordinates dominate both the Procrustes fit and the global scale.
+(7B) of the key variance. Granite and Mistral keys have none at the layers used here. These are the
+massive activations described by Sun et al. (2024, *Massive Activations in Large Language Models*).
+A Frobenius-norm fit handles them badly in three ways:
 
-- **Qwen as donor:** with the plain rotation, the layer search avoids every layer where the outliers
-  exist and picks donor layer 1–2. At the mid-depth layers where masking works best, the plain rotation
-  is at control level.
-- **Qwen as recipient:** errors on the outlier coordinates corrupt the swapped-in state.
+- **The rotation** spends most of its fit on aligning those few coordinates rather than the rest of the key.
+- **The global scale** s = ‖B̃‖/‖Ã‖ is set by them. When Qwen is the donor, this shrinks every other
+  coordinate of the mapped key toward the recipient's mean.
+- **When Qwen is the recipient,** small prediction errors on those coordinates corrupt the swapped-in state.
+
+As a result, with Qwen as the donor the plain rotation is at control level at mid depth. The layer
+search avoids every layer where the outliers exist and picks donor layer 1–2, before they appear.
 
 The fix: leave out of the fit every coordinate whose standard deviation is more than 20× the median
 (`--outlier-ratio 20`). In the recipient, those coordinates are set to their training mean. Nothing
@@ -67,6 +83,23 @@ early-layer picks are artifacts.
 
 Transfer works on both PopQA and LRE, which share no relation templates. It's much stronger on LRE's
 well-known, unambiguous facts than on PopQA's long tail of entities.
+
+## What this suggests
+
+- **The shared space is in the bulk coordinates.** The geometry that transfers lives in the ordinary
+  coordinates. Massive-activation coordinates are model-specific, probably play a non-semantic role
+  (attention sinks, for example), and need to be handled separately when aligning models.
+- **Layer choice can be distorted.** If either model in a pair has massive activations, picking layers
+  by transfer accuracy can quietly settle on early layers that avoid them. That changes what "where
+  facts live" looks like for that pair.
+
+## Open questions
+
+- Do massive activations explain part of the spread across the original 20 pairs? Pairs involving
+  Qwen or other families with heavy outliers may be the ones with lower retention.
+- A single shared hub space: fit all N models jointly (generalized Procrustes, after masking), so N maps
+  replace N². This would test the post's closing question directly.
+- Does masking also help the dark-memory recovery and the compression results?
 
 ## Setup and assumptions (not stated in the post)
 
